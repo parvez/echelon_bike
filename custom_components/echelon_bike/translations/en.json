@@ -32,30 +32,31 @@
       "add_file": {
         "title": "Upload a GPX route",
         "description": "Pick a .gpx file. It becomes the active route; you can switch routes from the Route selector.",
-        "data": { "file": "GPX file", "name": "Name (optional)" }
+        "data": {
+          "file": "GPX file",
+          "name": "Name (optional)"
+        }
       },
       "add_url": {
         "title": "Add a route by URL",
         "description": "Paste a direct link to a .gpx file (for example a shared community route).",
-        "data": { "url": "GPX URL", "name": "Name (optional)" }
+        "data": {
+          "url": "GPX URL",
+          "name": "Name (optional)"
+        }
       },
       "remove": {
         "title": "Remove a route",
-        "data": { "route": "Route" }
+        "data": {
+          "route": "Route"
+        }
       },
       "location": {
         "title": "Start position & shape",
         "description": "Where the generated Home loop is centred, and its shape, used when no uploaded route is selected.",
-        "data": { "location": "Start", "loop_shape": "Home loop shape" }
-      }
-    },
-    "selector": {
-      "loop_shape": {
-        "options": {
-          "heart": "Heart",
-          "star": "Star",
-          "figure8": "Figure 8",
-          "oval": "Oval"
+        "data": {
+          "location": "Start",
+          "loop_shape": "Home loop shape"
         }
       }
     },
@@ -65,6 +66,16 @@
     },
     "abort": {
       "no_routes": "There are no uploaded routes to remove yet."
+    }
+  },
+  "selector": {
+    "loop_shape": {
+      "options": {
+        "heart": "Heart",
+        "star": "Star",
+        "figure8": "Figure 8",
+        "oval": "Oval"
+      }
     }
   }
 }
