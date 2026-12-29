@@ -233,7 +233,8 @@ class EchelonRouteSensor(SensorEntity):
         thinned = [[round(lat, 6), round(lon, 6)] for lat, lon in points[::step]]
         return {
             "points": thinned,
-            "total_miles": round(route["cumulative"][-1], 2),
+            # 4 decimals: the card divides by this to count laps.
+            "total_miles": round(route["cumulative"][-1], 4),
             "route_name": route.get("name"),
         }
 
