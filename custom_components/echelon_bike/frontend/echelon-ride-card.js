@@ -10,6 +10,34 @@
  *   hours_to_show: 1        # trail length on the map (optional)
  *   height: 460             # card height in px (optional)
  */
+
+/* Shared helpers for all the cards. */
+const ECHELON_KM_PER_MILE = 1.609344;
+
+// Follow Home Assistant's theme: dark unless it says light.
+function echelonApplyTheme(card, hass) {
+  const light = !!hass.themes && hass.themes.darkMode === false;
+  card.toggleAttribute("ec-light", light);
+  return light;
+}
+
+// Miles this ride. The entity is "..._distance_this_ride" on newer installs and
+// "..._distance" on older ones, and Home Assistant may report it in km.
+function echelonRideMiles(hass, base) {
+  const e = hass && (hass.states[`sensor.${base}_distance_this_ride`] || hass.states[`sensor.${base}_distance`]);
+  const v = e ? parseFloat(e.state) : NaN;
+  if (isNaN(v)) return 0;
+  return e.attributes && e.attributes.unit_of_measurement === "km" ? v / ECHELON_KM_PER_MILE : v;
+}
+
+// Which lap `miles` falls on, and how far into it. Null when there is no route.
+function echelonLap(miles, total) {
+  if (!(total > 0)) return null;
+  const ridden = Math.max(0, miles || 0);
+  const finished = Math.floor(ridden / total);
+  return { lap: finished + 1, done: Math.max(0, ridden - finished * total), total };
+}
+
 class EchelonRideCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
@@ -37,6 +65,11 @@ class EchelonRideCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    const light = echelonApplyTheme(this, hass);
+    if (light !== this._light) {
+      this._light = light;
+      this._recolorRoute();
+    }
     if (!this._base) {
       const count = this._autoDetectBase();
       if (!this._base) {
@@ -77,7 +110,7 @@ class EchelonRideCard extends HTMLElement {
       map.hass = this._hass;
       map.entities = [this._tracker];
       map.autoFit = true;
-      map.themeMode = "dark";
+      map.themeMode = "auto";   // follow Home Assistant's light/dark theme
       map.style.cssText = "position:absolute;inset:0;height:100%;width:100%;display:block;";
       this._map = map;
       this._applyPaths();
@@ -89,6 +122,34 @@ class EchelonRideCard extends HTMLElement {
       console.warn("echelon-ride-card:", e);
     }
     this._mapLoading = false;
+  }
+
+  _routeColors() {
+    // Lime disappears on a light map, so light mode uses a deeper green.
+    return this._light
+      ? { line: "#3f7d00", faint: "rgba(63,125,0,0.4)", faintOpacity: 0.4 }
+      : { line: "#b6ff3a", faint: "rgba(182,255,58,0.25)", faintOpacity: 0.28 };
+  }
+
+  _recolorRoute() {
+    const c = this._routeColors();
+    if (this._fullLine) this._fullLine.setStyle({ color: c.line, opacity: c.faintOpacity });
+    if (this._coverLine) this._coverLine.setStyle({ color: c.line });
+    this._lastM = -1;   // makes _applyPaths redraw in the new colors
+  }
+
+  _rideMiles() { return echelonRideMiles(this._hass, this._base); }
+
+  _lap() {
+    const rs = this._hass && this._hass.states[`sensor.${this._base}_route`];
+    return echelonLap(this._rideMiles(), rs && rs.attributes && Number(rs.attributes.total_miles));
+  }
+
+  _drawnMiles(drawnTotal) {
+    // The drawn line has fewer points than the real route, so it is slightly
+    // shorter. Scale by lap progress to keep it in step with the lap readout.
+    const lap = this._lap();
+    return lap ? (lap.done / lap.total) * drawnTotal : 0;
   }
 
   _haversineMi(a, b) {
@@ -118,16 +179,16 @@ class EchelonRideCard extends HTMLElement {
       if (this._coverLine) { this._coverLine.remove(); this._coverLine = null; }
     }
     if (!this._fullLine) {
-      this._fullLine = L.polyline(pts, { color: "#b6ff3a", opacity: 0.28, weight: 3, interactive: false }).addTo(lmap);
-      this._coverLine = L.polyline([pts[0]], { color: "#b6ff3a", opacity: 1, weight: 4, interactive: false }).addTo(lmap);
+      const c = this._routeColors();
+      this._fullLine = L.polyline(pts, { color: c.line, opacity: c.faintOpacity, weight: 3, interactive: false }).addTo(lmap);
+      this._coverLine = L.polyline([pts[0]], { color: c.line, opacity: 1, weight: 4, interactive: false }).addTo(lmap);
       try { lmap.fitBounds(this._fullLine.getBounds(), { padding: [18, 18] }); } catch (e) { /* ignore */ }
       m.autoFit = false;   // we frame the route ourselves
       m.paths = [];        // make sure no dotted path is shown
       this._drawnClean = true;
     }
     const cum = this._routeCum, total = cum[cum.length - 1] || 1;
-    let mi = this._num("distance");
-    mi = ((mi % total) + total) % total;
+    const mi = this._drawnMiles(total);
     let idx = 0;
     while (idx < cum.length - 1 && cum[idx + 1] <= mi) idx++;
     const covered = pts.slice(0, idx + 1);
@@ -155,8 +216,7 @@ class EchelonRideCard extends HTMLElement {
     }
     const cum = this._routeCum;
     const total = cum[cum.length - 1] || 1;
-    let m = this._num("distance");           // miles ridden this session
-    m = ((m % total) + total) % total;       // wrap for looping routes
+    const m = this._drawnMiles(total);       // miles into the current lap
     if (Math.abs(m - (this._lastM ?? -1)) < 0.02 && this._map.paths) return;  // throttle
     this._lastM = m;
 
@@ -168,10 +228,11 @@ class EchelonRideCard extends HTMLElement {
       covered.push([tr.attributes.latitude, tr.attributes.longitude]);  // exact dot position
     }
 
+    const c = this._routeColors();
     const wrap = (arr) => arr.map((p) => ({ point: p }));  // ha-map wants {point:[lat,lon]}
     this._map.paths = [
-      { points: wrap(pts), color: "rgba(182,255,58,0.25)" },                  // whole route, faint
-      { points: wrap(covered.length > 1 ? covered : [pts[0], pts[0]]), color: "#b6ff3a" }, // ridden, bright
+      { points: wrap(pts), color: c.faint },   // whole route, faint
+      { points: wrap(covered.length > 1 ? covered : [pts[0], pts[0]]), color: c.line }, // ridden, bright
     ];
   }
 
@@ -235,16 +296,24 @@ class EchelonRideCard extends HTMLElement {
     r.getElementById("speed").textContent = this._num("speed").toFixed(1);
     r.getElementById("time").textContent = this._fmtTime(this._num("elapsed_time"));
 
+    const lap = this._lap();
+    r.getElementById("lap").hidden = !lap;
+    if (lap) {
+      r.getElementById("lap-num").textContent = `Lap ${lap.lap}`;
+      r.getElementById("lap-miles").textContent = `${lap.done.toFixed(2)} of ${lap.total.toFixed(2)} mi`;
+      r.getElementById("lap-fill").style.width = `${Math.min(100, (lap.done / lap.total) * 100)}%`;
+    }
+
     this._set("stat-power", Math.round(this._num("power")), "W");
     this._set("stat-res", Math.round(this._num("resistance")), "");
-    this._set("stat-dist", this._num("distance").toFixed(2), "mi");
+    this._set("stat-dist", this._rideMiles().toFixed(2), "mi");
     this._set("stat-cals", Math.round(this._num("calories")), "kcal");
     this._set("stat-total", this._num("total_distance").toFixed(1), "mi");
 
     // The top-right chip is the connect control and the status, in one.
     let label, color, glow;
     if (!on) { label = "Connect"; color = "#8a907f"; glow = "none"; }
-    else if (connected) { label = "Connected"; color = "var(--ec-green)"; glow = "0 0 10px var(--ec-green)"; }
+    else if (connected) { label = "Connected"; color = "var(--ec-accent)"; glow = "0 0 10px var(--ec-glow)"; }
     else { label = "Connecting\u2026"; color = "#f5c518"; glow = "none"; }
     const dot = r.getElementById("dot");
     dot.style.background = color;
@@ -263,78 +332,99 @@ class EchelonRideCard extends HTMLElement {
     // Fullscreen (viewport-sized or explicit) -> square off the corners.
     const fullscreen = this._config.fullscreen === true || (typeof h === "string" && /vh|dvh|%/.test(h));
     const radiusCss = fullscreen ? "0" : "24px";
-    const borderCss = fullscreen ? "none" : "1px solid rgba(182,255,58,.18)";
-    const shadowCss = fullscreen ? "none" : "0 10px 30px rgba(0,0,0,.45)";
+    const borderCss = fullscreen ? "none" : "1px solid var(--ec-edge)";
+    const shadowCss = fullscreen ? "none" : "var(--ec-shadow)";
     return `
       <style>
-        :host { --ec-green:#b6ff3a; --ec-green2:#7bdc00; display:block; height:100%; }
+        :host { --ec-green:#b6ff3a; --ec-green2:#7bdc00; display:block; height:100%;
+          --ec-accent:#b6ff3a; --ec-text:#fff; --ec-muted:#cdd3c2; --ec-dim:#8a907f; --ec-bg:#0a0c08;
+          --ec-pill:rgba(8,10,6,.58); --ec-pill-hover:rgba(8,10,6,.8); --ec-line:rgba(255,255,255,.1);
+          --ec-chip:rgba(255,255,255,.07); --ec-track:rgba(255,255,255,.14);
+          --ec-edge:rgba(182,255,58,.18); --ec-edge-on:rgba(182,255,58,.5);
+          --ec-shadow:0 10px 30px rgba(0,0,0,.45); --ec-glow:rgba(182,255,58,.6);
+          --ec-tint:rgba(182,255,58,.14);
+          --ec-s1:rgba(8,10,6,.96); --ec-s2:rgba(8,10,6,.55); --ec-s3:rgba(8,10,6,0);
+          --ec-f1:24%; --ec-f2:46%; }
+        :host([ec-light]) {
+          --ec-accent:#3f7d00; --ec-text:#15190f; --ec-muted:#4b5342; --ec-dim:#656d5b; --ec-bg:#f4f7ee;
+          --ec-pill:rgba(255,255,255,.85); --ec-pill-hover:#fff; --ec-line:rgba(20,30,10,.14);
+          --ec-chip:rgba(255,255,255,.75); --ec-track:rgba(20,30,10,.15);
+          --ec-edge:rgba(63,125,0,.25); --ec-edge-on:rgba(63,125,0,.55);
+          --ec-shadow:0 6px 20px rgba(20,30,10,.18); --ec-glow:transparent;
+          --ec-tint:rgba(123,220,0,.12);
+          --ec-s1:rgba(248,250,244,.98); --ec-s2:rgba(248,250,244,.86); --ec-s3:rgba(248,250,244,0);
+          --ec-f1:30%; --ec-f2:56%; }
         #card {
           position: relative; overflow: hidden; border-radius: ${radiusCss};
           height: ${heightCss}; min-height: 360px;
-          color: #fff; font-family: var(--paper-font-body1_-_font-family, sans-serif);
+          color: var(--ec-text); font-family: var(--paper-font-body1_-_font-family, sans-serif);
           box-shadow: ${shadowCss};
           border: ${borderCss};
-          background: #0a0c08;
+          background: var(--ec-bg);
         }
         /* Background: real HA map */
         #mapbg {
           position: absolute; inset: 0; z-index: 0;
           --ha-card-border-radius: 0px; --ha-card-border-width: 0px;
-          --ha-card-box-shadow: none; --ha-card-background: #0a0c08;
+          --ha-card-box-shadow: none; --ha-card-background: var(--ec-bg);
         }
         #mapbg > * { height: 100% !important; }
         #mapbg ha-card { border: 0 !important; height: 100% !important; }
         .mapfail { position:absolute; inset:0; display:grid; place-items:center; text-align:center;
-          color:#cdd3c2; font-size:14px; padding:20px; background:#0a0c08; }
-        .mapfail small { color:#8a907f; }
+          color:var(--ec-muted); font-size:14px; padding:20px; background:var(--ec-bg); }
+        .mapfail small { color:var(--ec-dim); }
         /* Scrims for legibility + green tint */
         .scrim {
           position: absolute; inset: 0; z-index: 1; pointer-events: none;
           background:
-            radial-gradient(120% 70% at 85% -10%, rgba(182,255,58,.14), transparent 55%),
-            linear-gradient(to top, rgba(8,10,6,.96) 0%, rgba(8,10,6,.55) 24%, rgba(8,10,6,0) 46%);
+            radial-gradient(120% 70% at 85% -10%, var(--ec-tint), transparent 55%),
+            linear-gradient(to top, var(--ec-s1) 0%, var(--ec-s2) var(--ec-f1), var(--ec-s3) var(--ec-f2));
         }
         .topbar {
           position: absolute; top: 12px; left: 12px; right: 12px; z-index: 3;
           display: flex; align-items: center; justify-content: space-between;
         }
         .brand { display:flex; align-items:center; gap:9px; font-weight:700; letter-spacing:.3px;
-          background: rgba(8,10,6,.55); backdrop-filter: blur(6px);
-          padding: 7px 12px 7px 8px; border-radius: 999px; border:1px solid rgba(255,255,255,.08); }
+          background: var(--ec-pill); backdrop-filter: blur(6px);
+          padding: 7px 12px 7px 8px; border-radius: 999px; border:1px solid var(--ec-line); }
         .brand .logo { width:28px; height:28px; border-radius:9px;
           background:linear-gradient(135deg,var(--ec-green),var(--ec-green2));
           display:grid; place-items:center; color:#0a0c08; }
         .brand .logo svg { width:18px; height:18px; }
-        .status { display:flex; align-items:center; gap:7px; font-size:12px; font-weight:600; color:#e6ead9;
-          background: rgba(8,10,6,.6); backdrop-filter: blur(6px); cursor:pointer; user-select:none;
-          padding: 8px 14px; border-radius: 999px; border:1px solid rgba(255,255,255,.12);
+        .status { display:flex; align-items:center; gap:7px; font-size:12px; font-weight:600; color:var(--ec-text);
+          background: var(--ec-pill); backdrop-filter: blur(6px); cursor:pointer; user-select:none;
+          padding: 8px 14px; border-radius: 999px; border:1px solid var(--ec-line);
           transition: background .2s ease, border-color .2s ease; }
-        .status:hover { background: rgba(8,10,6,.8); border-color: rgba(182,255,58,.4); }
-        .status.on { border-color: rgba(182,255,58,.5); }
+        .status:hover { background: var(--ec-pill-hover); border-color: var(--ec-edge-on); }
+        .status.on { border-color: var(--ec-edge-on); }
         #dot { width:9px; height:9px; border-radius:50%; background:#666; }
         /* Foreground sheet */
         .sheet { position: absolute; left:0; right:0; bottom:0; z-index: 3; padding: 14px 16px 16px; }
         .hero { display:flex; align-items:center; gap:16px; margin-bottom: 12px; }
         .ring-wrap { position:relative; width:104px; height:104px; flex:0 0 auto; }
-        .ring-wrap svg { transform:rotate(-90deg); }
-        .ring-bg { fill:none; stroke:rgba(255,255,255,.14); stroke-width:9; }
-        #ring { fill:none; stroke:var(--ec-green); stroke-width:9; stroke-linecap:round;
-          transition:stroke-dasharray .4s ease; filter:drop-shadow(0 0 6px rgba(182,255,58,.6)); }
+        .ring-wrap svg { display:block; width:100%; height:100%; transform:rotate(-90deg); }
+        .ring-bg { fill:none; stroke:var(--ec-track); stroke-width:9; }
+        #ring { fill:none; stroke:var(--ec-accent); stroke-width:9; stroke-linecap:round;
+          transition:stroke-dasharray .4s ease; filter:drop-shadow(0 0 6px var(--ec-glow)); }
         .ring-center { position:absolute; inset:0; display:grid; place-items:center; text-align:center; }
         #ring-val { font-size:26px; font-weight:800; line-height:1; }
-        .ring-center small { color:#cdd3c2; font-size:10px; letter-spacing:1px; }
+        .ring-center small { color:var(--ec-muted); font-size:10px; letter-spacing:1px; }
         .speed { flex:1; min-width:0; }
         .speed .big { font-size: clamp(38px, 12vw, 54px); font-weight:800; line-height:.95; }
-        .speed .big span { font-size:18px; color:var(--ec-green); margin-left:6px; }
-        .speed .sub { color:#cdd3c2; font-size:13px; margin-top:4px; }
-        .speed .sub b { color:#fff; }
+        .speed .big .unit { font-size:18px; color:var(--ec-accent); margin-left:6px; }
+        .speed .sub { color:var(--ec-muted); font-size:13px; margin-top:4px; }
+        .speed .sub b { color:var(--ec-text); }
+        .lap-bar { height:5px; max-width:260px; margin-top:6px; border-radius:999px;
+          background:var(--ec-track); overflow:hidden; }
+        #lap-fill { height:100%; width:0; border-radius:999px; background:var(--ec-accent);
+          transition:width .4s ease; }
         .chips { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
-        .chip { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.08);
+        .chip { background:var(--ec-chip); border:1px solid var(--ec-line);
           border-radius:14px; padding:9px 6px; text-align:center; backdrop-filter: blur(3px); min-width:0; }
-        .chip .label { color:#cdd3c2; font-size:10px; text-transform:uppercase; letter-spacing:.4px;
+        .chip .label { color:var(--ec-muted); font-size:10px; text-transform:uppercase; letter-spacing:.4px;
           white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .chip .v { font-size: clamp(15px, 4.6vw, 20px); font-weight:800; }
-        .chip .u { font-size:11px; color:#cdd3c2; margin-left:2px; font-weight:500; }
+        .chip .u { font-size:11px; color:var(--ec-muted); margin-left:2px; font-weight:500; }
         @media (max-width: 420px) {
           .chips { grid-template-columns:repeat(3,1fr); }
           .ring-wrap { width:88px; height:88px; }
@@ -367,8 +457,12 @@ class EchelonRideCard extends HTMLElement {
               <div class="ring-center"><div><div id="ring-val">0</div><small>RPM</small></div></div>
             </div>
             <div class="speed">
-              <div class="big" id="speed">0.0<span>mph</span></div>
+              <div class="big"><span id="speed">0.0</span><span class="unit">mph</span></div>
               <div class="sub">Elapsed <b id="time">0:00</b></div>
+              <div id="lap" hidden>
+                <div class="sub"><b id="lap-num">Lap 1</b> \u00b7 <span id="lap-miles"></span></div>
+                <div class="lap-bar"><div id="lap-fill"></div></div>
+              </div>
             </div>
           </div>
           <div class="chips">
@@ -385,7 +479,14 @@ class EchelonRideCard extends HTMLElement {
 
 customElements.define("echelon-ride-card", EchelonRideCard);
 
-/* Shared helpers for the simpler cards below. */
+/* Helpers and colors for the simpler cards below. */
+const ECHELON_COLORS = `
+        :host { --g:#b6ff3a; --bg:linear-gradient(160deg,#10140c,#0a0c08); --edge:rgba(182,255,58,.15);
+          --text:#fff; --muted:#9aa08f; --tile:rgba(255,255,255,.05); --line:rgba(255,255,255,.09);
+          --field:#1a1f14; --btn:#2a2f22; --btn-text:#cfe8a0; color-scheme:dark; }
+        :host([ec-light]) { --g:#3f7d00; --bg:linear-gradient(160deg,#fff,#f4f7ee); --edge:rgba(63,125,0,.25);
+          --text:#15190f; --muted:#59614f; --tile:rgba(63,125,0,.06); --line:rgba(20,30,10,.12);
+          --field:#fff; --btn:#e3ebd6; --btn-text:#2f5c00; color-scheme:light; }`;
 function echelonDetectBase(states) {
   const bases = [...new Set(
     Object.keys(states)
@@ -414,6 +515,7 @@ class EchelonStatsCard extends HTMLElement {
   }
   set hass(hass) {
     this._hass = hass;
+    echelonApplyTheme(this, hass);
     if (!this._base) this._base = echelonDetectBase(hass.states);
     if (!this._base) return;
     this._render();
@@ -427,7 +529,7 @@ class EchelonStatsCard extends HTMLElement {
     set("resistance", Math.round(n("resistance")));
     set("speed", n("speed").toFixed(1));
     set("peloton", Math.round(n("peloton_resistance")));
-    set("distance", n("distance").toFixed(2));
+    set("distance", echelonRideMiles(this._hass, this._base).toFixed(2));
     set("calories", Math.round(n("calories")));
     set("total", n("total_distance").toFixed(1));
     set("time", echelonFmtTime(n("elapsed_time")));
@@ -438,16 +540,16 @@ class EchelonStatsCard extends HTMLElement {
   _tpl() {
     return `
       <style>
-        :host { --g:#b6ff3a; }
-        .wrap { border-radius:18px; padding:14px; color:#fff;
+        ${ECHELON_COLORS}
+        .wrap { border-radius:18px; padding:14px; color:var(--text);
           font-family:var(--paper-font-body1_-_font-family,sans-serif);
-          background:linear-gradient(160deg,#10140c,#0a0c08); border:1px solid rgba(182,255,58,.15); }
+          background:var(--bg); border:1px solid var(--edge); }
         .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
-        .chip { background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.07);
+        .chip { background:var(--tile); border:1px solid var(--line);
           border-radius:14px; padding:12px; text-align:center; }
-        .l { color:#9aa08f; font-size:11px; text-transform:uppercase; letter-spacing:.5px; }
+        .l { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; }
         .v { font-size:24px; font-weight:800; margin-top:3px; }
-        .v small { font-size:12px; color:#9aa08f; margin-left:3px; font-weight:500; }
+        .v small { font-size:12px; color:var(--muted); margin-left:3px; font-weight:500; }
         @media (max-width:380px){ .grid { grid-template-columns:repeat(2,1fr); } }
       </style>
       <div class="wrap"><div class="grid">
@@ -476,6 +578,7 @@ class EchelonControlCard extends HTMLElement {
   }
   set hass(hass) {
     this._hass = hass;
+    echelonApplyTheme(this, hass);
     if (!this._base) this._base = echelonDetectBase(hass.states);
     if (!this._base) return;
     this._render();
@@ -524,20 +627,20 @@ class EchelonControlCard extends HTMLElement {
   _tpl() {
     return `
       <style>
-        :host { --g:#b6ff3a; }
-        .wrap { border-radius:18px; padding:16px; color:#fff; display:flex; flex-direction:column; gap:14px;
+        ${ECHELON_COLORS}
+        .wrap { border-radius:18px; padding:16px; color:var(--text); display:flex; flex-direction:column; gap:14px;
           font-family:var(--paper-font-body1_-_font-family,sans-serif);
-          background:linear-gradient(160deg,#10140c,#0a0c08); border:1px solid rgba(182,255,58,.15); }
+          background:var(--bg); border:1px solid var(--edge); }
         .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
         .status { display:flex; align-items:center; gap:8px; font-weight:600; }
         #dot { width:10px; height:10px; border-radius:50%; background:#666; }
         #toggle { border:none; cursor:pointer; border-radius:999px; padding:12px 22px; font-weight:700;
-          font-size:14px; background:#2a2f22; color:#cfe8a0; transition:all .2s ease; }
-        #toggle.on { background:linear-gradient(135deg,var(--g),#7bdc00); color:#0a0c08;
+          font-size:14px; background:var(--btn); color:var(--btn-text); transition:all .2s ease; }
+        #toggle.on { background:linear-gradient(135deg,#b6ff3a,#7bdc00); color:#0a0c08;
           box-shadow:0 6px 18px rgba(182,255,58,.35); }
-        label { color:#9aa08f; font-size:11px; text-transform:uppercase; letter-spacing:.5px; display:block; margin-bottom:6px; }
-        select { width:100%; box-sizing:border-box; background:#1a1f14; color:#fff;
-          border:1px solid rgba(255,255,255,.12); border-radius:12px; padding:12px; font-size:14px; }
+        label { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.5px; display:block; margin-bottom:6px; }
+        select { width:100%; box-sizing:border-box; background:var(--field); color:var(--text);
+          border:1px solid var(--line); border-radius:12px; padding:12px; font-size:14px; }
       </style>
       <div class="wrap">
         <div class="row">

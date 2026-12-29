@@ -2,7 +2,10 @@
 
 **Your Echelon bike's live data on your own dashboard — no phone, no Echelon app, no cloud.**
 
-![Echelon Ride Card](images/hero.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="images/hero-light.png">
+  <img alt="Echelon Ride Card" src="images/hero.png">
+</picture>
 
 Echelon's smart bikes stopped talking to third‑party apps after a firmware update that makes
 the bike check in with Echelon's servers before it will stream data. This Home Assistant
@@ -22,16 +25,21 @@ network, nothing sent anywhere.
 - **A Connection switch** — connect on demand and free the bike for other apps when you're done.
 - **A virtual route on the map** — pick a GPX and a bike‑shaped marker rides along it by your
   exact miles, with the covered portion highlighted. No real GPS is involved; it's a visual.
+- **Loop length and lap progress** — the Ride card shows which lap you're on, the miles done in
+  that lap, and the total miles of the loop (for example, *Lap 3 · 0.85 of 1.41 mi*).
+- **Light and dark** — the cards and the map follow your Home Assistant theme automatically.
 - **Four drop‑in Lovelace cards**, all auto‑detecting your bike (no entity IDs to type).
 
 ### The cards
 
-| | |
-|---|---|
-| **Echelon Ride Card** — map + live stats, full‑screen friendly | ![Ride](images/hero.png) |
-| **Echelon Stats** — the numbers at a glance | ![Stats](images/stats.png) |
-| **Echelon Controls** — connect + switch routes | ![Controls](images/controls.png) |
-| **Echelon Graphs** — cadence/power history and miles per day | *(built‑in graphs, auto‑wired)* |
+| | Dark | Light |
+|---|---|---|
+| **Echelon Ride Card** — map, live stats and lap progress, full‑screen friendly | ![Ride, dark](images/hero.png) | ![Ride, light](images/hero-light.png) |
+| **Echelon Stats** — the numbers at a glance | ![Stats, dark](images/stats.png) | ![Stats, light](images/stats-light.png) |
+| **Echelon Controls** — connect + switch routes | ![Controls, dark](images/controls.png) | ![Controls, light](images/controls-light.png) |
+| **Echelon Graphs** — cadence/power history and miles per day | *(built‑in graphs, auto‑wired)* | *(built‑in graphs, auto‑wired)* |
+
+There is nothing to set for light or dark: the cards switch when your Home Assistant theme does.
 
 ---
 
@@ -47,6 +55,14 @@ Open **Settings → Devices & Services → Echelon Bike → Configure**:
   **star**, **figure‑8**, or **oval**.
 
 The marker advances by your true miles and loops seamlessly at the end.
+
+### Laps
+
+One full pass of the route is one lap. The Ride card's lap miles go back to 0 at the start of each
+lap, while **Ride** keeps counting the whole ride. Two things to know:
+
+- A GPX route that doesn't finish where it starts still counts each full pass as a lap.
+- Switching routes mid‑ride works the lap out again from your total ride miles.
 
 ---
 
