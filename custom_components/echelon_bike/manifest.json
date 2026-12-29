@@ -1,23 +1,26 @@
 {
   "domain": "echelon_bike",
   "name": "Echelon Bike",
-  "version": "1.0.0",
+  "bluetooth": [
+    {
+      "local_name": "ECHEX*"
+    }
+  ],
+  "codeowners": [
+    "@parvez"
+  ],
   "config_flow": true,
-  "documentation": "https://github.com/home-assistant/core",
-  "codeowners": [],
-  "iot_class": "local_push",
   "dependencies": [
     "bluetooth_adapters",
     "file_upload",
     "frontend",
     "http"
   ],
+  "documentation": "https://github.com/parvez/echelon_bike",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/parvez/echelon_bike/issues",
   "requirements": [
     "bleak-retry-connector>=3.5.0"
   ],
-  "bluetooth": [
-    {
-      "local_name": "ECHEX*"
-    }
-  ]
+  "version": "1.0.0"
 }
