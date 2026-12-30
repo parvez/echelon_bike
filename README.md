@@ -25,6 +25,9 @@ network, nothing sent anywhere.
 - **A Connection switch** — connect on demand and free the bike for other apps when you're done.
 - **A virtual route on the map** — pick a GPX and a bike‑shaped marker rides along it by your
   exact miles, with the covered portion highlighted. No real GPS is involved; it's a visual.
+- **The map follows you** — once you connect, the map keeps the bike in view. Drag it to look around,
+  then tap **Follow bike** to go back, or tap **Whole route** to see it all. Zooming in or out keeps
+  following. To start with the whole route instead, add `follow: false` to the Ride card.
 - **Loop length and lap progress** — the Ride card shows which lap you're on, the miles done in
   that lap, and the total miles of the loop (for example, *Lap 3 · 0.85 of 1.41 mi*).
 - **Light and dark** — the cards and the map follow your Home Assistant theme automatically.
