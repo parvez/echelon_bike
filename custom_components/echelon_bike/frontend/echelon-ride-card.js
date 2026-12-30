@@ -44,6 +44,12 @@ class EchelonRideCard extends HTMLElement {
     if (this._config.prefix) this._setBase(this._config.prefix.replace(/^sensor\./, ""));
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = this._template();
+    // Card options are free text, so set them as text/style, never as HTML.
+    this.shadowRoot.getElementById("name").textContent = this._config.name || "Ride";
+    const h = this._config.height;
+    // Number -> px; string like "100vh"/"100%"/"90vh" -> used as-is; default 460px.
+    this.shadowRoot.getElementById("card").style.height =
+      h == null ? "460px" : (typeof h === "number" ? `${h}px` : String(h));
     this._wire();
   }
 
@@ -118,7 +124,10 @@ class EchelonRideCard extends HTMLElement {
       // Draw the solid route line once Leaflet is ready inside ha-map.
       [200, 600, 1500, 3000].forEach((t) => setTimeout(() => this._drawRoute(), t));
     } catch (e) {
-      if (bg) bg.innerHTML = `<div class="mapfail">Map unavailable<br><small>${String(e.message || e)}</small></div>`;
+      if (bg) {
+        bg.innerHTML = `<div class="mapfail">Map unavailable<br><small></small></div>`;
+        bg.querySelector("small").textContent = String(e.message || e);
+      }
       console.warn("echelon-ride-card:", e);
     }
     this._mapLoading = false;
@@ -325,10 +334,7 @@ class EchelonRideCard extends HTMLElement {
   }
 
   _template() {
-    const name = (this._config && this._config.name) || "Ride";
     const h = this._config && this._config.height;
-    // Number -> px; string like "100vh"/"100%"/"90vh" -> used as-is; default 460px.
-    const heightCss = h == null ? "460px" : (typeof h === "number" ? `${h}px` : String(h));
     // Fullscreen (viewport-sized or explicit) -> square off the corners.
     const fullscreen = this._config.fullscreen === true || (typeof h === "string" && /vh|dvh|%/.test(h));
     const radiusCss = fullscreen ? "0" : "24px";
@@ -356,7 +362,7 @@ class EchelonRideCard extends HTMLElement {
           --ec-f1:30%; --ec-f2:56%; }
         #card {
           position: relative; overflow: hidden; border-radius: ${radiusCss};
-          height: ${heightCss}; min-height: 360px;
+          min-height: 360px;
           color: var(--ec-text); font-family: var(--paper-font-body1_-_font-family, sans-serif);
           box-shadow: ${shadowCss};
           border: ${borderCss};
@@ -443,7 +449,7 @@ class EchelonRideCard extends HTMLElement {
                 <path d="M6 17 L10.5 9 H16"/><path d="M10.5 9 L14 17 H18"/><path d="M15.5 9 l-1-1.4 h1.8"/>
               </svg>
             </span>
-            ${name}
+            <span id="name"></span>
           </div>
           <div class="status" id="status-chip"><span id="dot"></span><span id="status">Connect</span></div>
         </div>
@@ -619,7 +625,13 @@ class EchelonControlCard extends HTMLElement {
     const sig = JSON.stringify(opts);
     if (el._sig !== sig) {
       el._sig = sig;
-      el.innerHTML = opts.map((o) => `<option value="${o}">${o}</option>`).join("");
+      // Route names are free text, so build the options as text, never as HTML.
+      el.replaceChildren(...opts.map((o) => {
+        const opt = document.createElement("option");
+        opt.value = o;
+        opt.textContent = o;
+        return opt;
+      }));
     }
     if (sel) el.value = sel.state;
     el.disabled = !sel;

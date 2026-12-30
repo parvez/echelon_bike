@@ -122,7 +122,9 @@ class EchelonOptionsFlow(OptionsFlow):
                         return path.read_text(encoding="utf-8")
 
                 text = await self.hass.async_add_executor_job(_read, user_input["file"])
-                points = route_builder.points_from_gpx(text)
+                points = await self.hass.async_add_executor_job(
+                    route_builder.points_from_gpx, text
+                )
                 store = await self._load_store()
                 store.add(user_input.get("name", ""), points, "upload")
                 await store.async_save()
@@ -152,7 +154,9 @@ class EchelonOptionsFlow(OptionsFlow):
                     text = await resp.text()
                 if len(text) > 8_000_000:
                     raise ValueError("file too large")
-                points = route_builder.points_from_gpx(text)
+                points = await self.hass.async_add_executor_job(
+                    route_builder.points_from_gpx, text
+                )
                 name = user_input.get("name") or url.rsplit("/", 1)[-1].replace(".gpx", "")
                 store = await self._load_store()
                 store.add(name, points, "url")
