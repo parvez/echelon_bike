@@ -9,10 +9,12 @@
  *   name: Living Room Bike
  *   hours_to_show: 1        # trail length on the map (optional)
  *   height: 460             # card height in px (optional)
+ *   follow: false           # don't follow the bike by itself (optional)
  */
 
 /* Shared helpers for all the cards. */
 const ECHELON_KM_PER_MILE = 1.609344;
+const ECHELON_FOLLOW_ZOOM = 16;   // street level; the rider's own zoom replaces it
 
 // Follow Home Assistant's theme: dark unless it says light.
 function echelonApplyTheme(card, hass) {
@@ -41,6 +43,7 @@ function echelonLap(miles, total) {
 class EchelonRideCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
+    this._pointers = this._pointers || new Set();   // fingers now on the map
     if (this._config.prefix) this._setBase(this._config.prefix.replace(/^sensor\./, ""));
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = this._template();
@@ -51,6 +54,13 @@ class EchelonRideCard extends HTMLElement {
     this.shadowRoot.getElementById("card").style.height =
       h == null ? "460px" : (typeof h === "number" ? `${h}px` : String(h));
     this._wire();
+  }
+
+  connectedCallback() {
+    // Home Assistant's map starts over when the dashboard tab is reopened.
+    if (!this._map) return;
+    this._framed = false;
+    this._drawWhenReady();
   }
 
   _setBase(base) {
@@ -89,9 +99,11 @@ class EchelonRideCard extends HTMLElement {
       }
     }
     this._ensureMap();
+    this._followNewRide();
     if (this._map) {
       this._map.hass = hass;
       if (!this._drawRoute() && !this._drawnClean) this._applyPaths();
+      this._updateCamera();
     }
     this._render();
   }
@@ -120,9 +132,9 @@ class EchelonRideCard extends HTMLElement {
       map.style.cssText = "position:absolute;inset:0;height:100%;width:100%;display:block;";
       this._map = map;
       this._applyPaths();
+      this._watchGestures(map);
       if (bg) { bg.innerHTML = ""; bg.appendChild(map); }
-      // Draw the solid route line once Leaflet is ready inside ha-map.
-      [200, 600, 1500, 3000].forEach((t) => setTimeout(() => this._drawRoute(), t));
+      this._drawWhenReady();
     } catch (e) {
       if (bg) {
         bg.innerHTML = `<div class="mapfail">Map unavailable<br><small></small></div>`;
@@ -131,6 +143,142 @@ class EchelonRideCard extends HTMLElement {
       console.warn("echelon-ride-card:", e);
     }
     this._mapLoading = false;
+  }
+
+  _drawWhenReady() {
+    // ha-map loads its map a moment after it is added to the page.
+    [200, 600, 1500, 3000].forEach((t) => setTimeout(() => {
+      this._drawRoute();
+      this._updateCamera();
+    }, t));
+  }
+
+  /* Camera: follow the bike, or show the whole route. */
+
+  _followNewRide() {
+    // The switch, not the Bluetooth link, so a dropout doesn't undo a pause.
+    const on = !!this._switchOn();
+    if (on && !this._wasOn && this._config.follow !== false) this._setFollowing(true);
+    this._wasOn = on;
+  }
+
+  _setFollowing(on) {
+    this._following = on;
+    this._framed = false;   // makes _updateCamera move the map now
+    this._renderFollow();
+  }
+
+  _renderFollow() {
+    this.shadowRoot.getElementById("follow-label").textContent =
+      this._following ? "Whole route" : "Follow bike";
+  }
+
+  _routePoints() {
+    const rs = this._hass && this._hass.states[`sensor.${this._base}_route`];
+    const pts = rs && rs.attributes && rs.attributes.points;
+    return pts && pts.length > 1 ? pts : null;
+  }
+
+  _bikePosition() {
+    const tr = this._hass && this._hass.states[this._tracker];
+    const a = tr && tr.attributes;
+    return a && a.latitude != null && a.longitude != null ? [a.latitude, a.longitude] : null;
+  }
+
+  _updateCamera() {
+    const m = this._map;
+    // Home Assistant 2026.10 replaced ha-map's Leaflet properties with setView().
+    if (!m || !(m.leafletMap || typeof m.setView === "function")) return;
+    if (!this.shadowRoot.getElementById("card").offsetHeight) return;   // not on screen yet
+    // Never move the map under the rider's fingers.
+    if (this._pointers.size || Date.now() - (this._wheelAt || 0) < 600) return;
+
+    if (this._following) {
+      const pos = this._bikePosition();
+      if (!pos) return;
+      const last = this._followedPos;
+      if (this._framed && last && last[0] === pos[0] && last[1] === pos[1]) return;
+      this._moveToBike(pos, !this._framed);
+      this._followedPos = pos;
+    } else {
+      const pts = this._routePoints();
+      if (!pts || (this._framed && this._framedPts === pts)) return;
+      if (!this._showRoute(pts)) return;
+      this._framedPts = pts;
+    }
+    this._framed = true;
+    m.autoFit = false;   // we frame the map ourselves
+  }
+
+  _moveToBike(pos, starting) {
+    const m = this._map, lmap = m.leafletMap;
+    if (!starting && Date.now() - this._movedAt > 1200) {
+      // Keep the rider's own zoom. Skipped mid-animation, when it isn't final.
+      const view = lmap ? { zoom: lmap.getZoom() } : m.getView && m.getView();
+      if (view) this._followZoom = view.zoom;
+    }
+    this._movedAt = Date.now();
+    const zoom = this._followZoom || ECHELON_FOLLOW_ZOOM;
+
+    // Center the bike in the part of the map the bars leave free.
+    const r = this.shadowRoot, bar = r.querySelector(".topbar");
+    const top = bar.offsetTop + bar.offsetHeight;
+    const bottom = r.getElementById("card").clientHeight - r.querySelector(".sheet").offsetTop;
+    if (lmap) {
+      const spot = lmap.project(pos, zoom).add([0, (bottom - top) / 2]);
+      lmap.setView(lmap.unproject(spot, zoom), zoom);
+    } else if (starting || m.getView) {
+      m.fitBounds([pos], { zoom, pad: 0, padding: { top, bottom } });
+    } else {
+      m.panTo(pos);   // 2026.10 can't report its zoom, so leave it alone
+    }
+  }
+
+  _showRoute(pts) {
+    const m = this._map;
+    try {
+      if (m.leafletMap) m.leafletMap.fitBounds(pts, { padding: [18, 18] });
+      else m.fitBounds(pts, { zoom: 18, pad: 0, padding: { top: 18, right: 18, bottom: 18, left: 18 } });
+      return true;
+    } catch (e) { return false; }
+  }
+
+  _watchGestures(map) {
+    // A one-finger (or mouse) drag means "let me look around", so stop
+    // following. Zooming doesn't: the map keeps following at the new zoom.
+    let start = null, fingers = 0, moved = false;
+    const move = (e) => {
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) moved = true;
+    };
+    const end = (e) => {
+      this._pointers.delete(e.pointerId);
+      if (this._pointers.size) return;
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      if (moved && fingers === 1) this._pauseFollow();
+    };
+    map.addEventListener("pointerdown", (e) => {
+      if (!this._pointers.size) {
+        start = { x: e.clientX, y: e.clientY };
+        fingers = 0;
+        moved = false;
+        window.addEventListener("pointermove", move, true);
+        window.addEventListener("pointerup", end, true);
+        window.addEventListener("pointercancel", end, true);
+      }
+      this._pointers.add(e.pointerId);
+      fingers++;
+    }, true);
+    map.addEventListener("wheel", () => { this._wheelAt = Date.now(); }, { capture: true, passive: true });
+    map.addEventListener("keydown", (e) => { if (/^Arrow/.test(e.key)) this._pauseFollow(); }, true);
+  }
+
+  _pauseFollow() {
+    if (!this._following) return;
+    this._following = false;
+    this._framedPts = this._routePoints();   // stay where the rider dragged to
+    this._renderFollow();
   }
 
   _routeColors() {
@@ -179,6 +327,10 @@ class EchelonRideCard extends HTMLElement {
     const pts = rs && rs.attributes && rs.attributes.points;
     if (!pts || pts.length < 2) return false;
 
+    if (this._lineMap !== lmap) {               // new map → the old lines went with it
+      this._lineMap = lmap;
+      this._fullLine = this._coverLine = null;
+    }
     if (this._routePts !== pts) {               // route changed → rebuild
       this._routePts = pts;
       const cum = [0];
@@ -191,8 +343,6 @@ class EchelonRideCard extends HTMLElement {
       const c = this._routeColors();
       this._fullLine = L.polyline(pts, { color: c.line, opacity: c.faintOpacity, weight: 3, interactive: false }).addTo(lmap);
       this._coverLine = L.polyline([pts[0]], { color: c.line, opacity: 1, weight: 4, interactive: false }).addTo(lmap);
-      try { lmap.fitBounds(this._fullLine.getBounds(), { padding: [18, 18] }); } catch (e) { /* ignore */ }
-      m.autoFit = false;   // we frame the route ourselves
       m.paths = [];        // make sure no dotted path is shown
       this._drawnClean = true;
     }
@@ -278,6 +428,11 @@ class EchelonRideCard extends HTMLElement {
   }
   _wire() {
     this.shadowRoot.getElementById("status-chip").addEventListener("click", () => this._toggle());
+    this.shadowRoot.getElementById("follow").addEventListener("click", () => {
+      this._setFollowing(!this._following);
+      this._updateCamera();
+    });
+    this._renderFollow();
   }
   _fmtTime(sec) {
     sec = Math.max(0, Math.round(sec));
@@ -404,6 +559,11 @@ class EchelonRideCard extends HTMLElement {
         .status:hover { background: var(--ec-pill-hover); border-color: var(--ec-edge-on); }
         .status.on { border-color: var(--ec-edge-on); }
         #dot { width:9px; height:9px; border-radius:50%; background:#666; }
+        #follow { position:absolute; top:58px; right:12px; z-index:3; font:inherit;
+          display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:var(--ec-text);
+          background:var(--ec-pill); backdrop-filter:blur(6px); cursor:pointer;
+          padding:8px 14px; border-radius:999px; border:1px solid var(--ec-line); }
+        #follow:hover { background:var(--ec-pill-hover); border-color:var(--ec-edge-on); }
         /* Foreground sheet */
         .sheet { position: absolute; left:0; right:0; bottom:0; z-index: 3; padding: 14px 16px 16px; }
         .hero { display:flex; align-items:center; gap:16px; margin-bottom: 12px; }
@@ -453,6 +613,7 @@ class EchelonRideCard extends HTMLElement {
           </div>
           <div class="status" id="status-chip"><span id="dot"></span><span id="status">Connect</span></div>
         </div>
+        <button id="follow" type="button"><span id="follow-label"></span></button>
         <div class="sheet">
           <div class="hero">
             <div class="ring-wrap">
