@@ -309,6 +309,26 @@ class EchelonRideCard extends HTMLElement {
     return lap ? (lap.done / lap.total) * drawnTotal : 0;
   }
 
+  _coveredPoints(pts) {
+    // The part of the route ridden this lap, up to the bike. When the route is
+    // ridden there and back, every second lap runs from the end to the start.
+    const cum = this._routeCum, total = cum[cum.length - 1] || 1;
+    const mi = this._drawnMiles(total), lap = this._lap();
+    const route = this._hass.states[`sensor.${this._base}_route`];
+    let covered;
+    if (route.attributes.out_and_back && lap && lap.lap % 2 === 0) {
+      let i = pts.length - 1;
+      while (i > 0 && total - cum[i - 1] <= mi) i--;
+      covered = pts.slice(i).reverse();
+    } else {
+      let i = 0;
+      while (i < pts.length - 1 && cum[i + 1] <= mi) i++;
+      covered = pts.slice(0, i + 1);
+    }
+    covered.push(this._bikePosition() || covered[covered.length - 1]);
+    return covered;
+  }
+
   _haversineMi(a, b) {
     const R = 3958.7613, r = Math.PI / 180;
     const la1 = a[0] * r, la2 = b[0] * r;
@@ -346,16 +366,7 @@ class EchelonRideCard extends HTMLElement {
       m.paths = [];        // make sure no dotted path is shown
       this._drawnClean = true;
     }
-    const cum = this._routeCum, total = cum[cum.length - 1] || 1;
-    const mi = this._drawnMiles(total);
-    let idx = 0;
-    while (idx < cum.length - 1 && cum[idx + 1] <= mi) idx++;
-    const covered = pts.slice(0, idx + 1);
-    const tr = this._hass.states[this._tracker];
-    if (tr && tr.attributes && tr.attributes.latitude != null) {
-      covered.push([tr.attributes.latitude, tr.attributes.longitude]);
-    }
-    this._coverLine.setLatLngs(covered.length > 1 ? covered : [pts[0], pts[0]]);
+    this._coverLine.setLatLngs(this._coveredPoints(pts));
     return true;
   }
 
@@ -379,19 +390,11 @@ class EchelonRideCard extends HTMLElement {
     if (Math.abs(m - (this._lastM ?? -1)) < 0.02 && this._map.paths) return;  // throttle
     this._lastM = m;
 
-    let idx = 0;
-    while (idx < cum.length - 1 && cum[idx + 1] <= m) idx++;
-    const covered = pts.slice(0, idx + 1);
-    const tr = this._hass.states[this._tracker];
-    if (tr && tr.attributes && tr.attributes.latitude != null) {
-      covered.push([tr.attributes.latitude, tr.attributes.longitude]);  // exact dot position
-    }
-
     const c = this._routeColors();
     const wrap = (arr) => arr.map((p) => ({ point: p }));  // ha-map wants {point:[lat,lon]}
     this._map.paths = [
       { points: wrap(pts), color: c.faint },   // whole route, faint
-      { points: wrap(covered.length > 1 ? covered : [pts[0], pts[0]]), color: c.line }, // ridden, bright
+      { points: wrap(this._coveredPoints(pts)), color: c.line }, // ridden, bright
     ];
   }
 

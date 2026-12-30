@@ -231,10 +231,14 @@ class EchelonRouteSensor(SensorEntity):
         points = route["points"]
         step = max(1, len(points) // 250)  # keep the attribute small
         thinned = [[round(lat, 6), round(lon, 6)] for lat, lon in points[::step]]
+        finish = [round(points[-1][0], 6), round(points[-1][1], 6)]
+        if thinned[-1] != finish:
+            thinned.append(finish)  # thinning can skip the end of the route
         return {
             "points": thinned,
             # 4 decimals: the card divides by this to count laps.
             "total_miles": round(route["cumulative"][-1], 4),
+            "out_and_back": route["out_and_back"],
             "route_name": route.get("name"),
         }
 

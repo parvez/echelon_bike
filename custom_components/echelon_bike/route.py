@@ -81,7 +81,13 @@ def build_active(hass: HomeAssistant, entry: ConfigEntry, store) -> dict:
         source = "loop"
         name = HOME_LOOP
     pts, cumulative = gpx.build_route(points)
-    return {"points": pts, "cumulative": cumulative, "source": source, "name": name}
+    return {
+        "points": pts,
+        "cumulative": cumulative,
+        "out_and_back": gpx.is_out_and_back(pts),
+        "source": source,
+        "name": name,
+    }
 
 
 def points_from_gpx(text: str) -> list:

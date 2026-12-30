@@ -14,7 +14,7 @@ from .const import DOMAIN
 from .coordinator import EchelonCoordinator
 from .routes_store import RouteStore
 
-CARD_VERSION = "24"
+CARD_VERSION = "25"
 CARD_URL = "/echelon_bike/echelon-ride-card.js"
 
 PLATFORMS = [

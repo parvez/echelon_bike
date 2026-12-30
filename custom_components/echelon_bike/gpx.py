@@ -2,7 +2,8 @@
 
 Pure functions, no Home Assistant imports, so this is unit-testable. The route
 is the list of track/route points from the GPX; the dot advances by true
-arc-length (miles) and loops back to the start at the end.
+arc-length (miles). At the end a loop goes round again, and a route that ends
+somewhere else is ridden back the other way.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import math
 import xml.etree.ElementTree as ET
 
 EARTH_MILES = 3958.7613
+LOOP_GAP_MILES = 0.05  # ends closer than this (about 80 m) count as a loop
 
 
 def haversine_miles(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -44,8 +46,19 @@ def build_route(points: list[tuple[float, float]]) -> tuple[list, list]:
     return points, cumulative
 
 
-def position_at(points: list, cumulative: list, miles: float) -> tuple[float, float] | None:
-    """Point `miles` along the route, looping; interpolated between vertices."""
+def is_out_and_back(points: list) -> bool:
+    """True when the route ends away from its start, so it is ridden back."""
+    return len(points) > 1 and haversine_miles(points[0], points[-1]) > LOOP_GAP_MILES
+
+
+def position_at(
+    points: list, cumulative: list, miles: float, out_and_back: bool = False
+) -> tuple[float, float] | None:
+    """Point `miles` along the route, interpolated between vertices.
+
+    Past the end it starts over, or with out_and_back rides every second lap
+    from the end back to the start.
+    """
     if not points:
         return None
     if len(points) < 2:
@@ -53,7 +66,9 @@ def position_at(points: list, cumulative: list, miles: float) -> tuple[float, fl
     total = cumulative[-1]
     if total <= 0:
         return points[0]
-    distance = miles % total
+    lap, distance = divmod(miles, total)
+    if out_and_back and lap % 2:
+        distance = total - distance
     i = bisect.bisect_right(cumulative, distance) - 1
     i = max(0, min(i, len(points) - 2))
     segment = cumulative[i + 1] - cumulative[i]
