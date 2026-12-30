@@ -68,9 +68,23 @@ lap, while **Ride** keeps counting the whole ride. Two things to know:
 
 ## Install
 
+### With HACS (recommended)
+
+1. Open **HACS** in Home Assistant and search for **Echelon Bike**
+   ([open it directly](https://my.home-assistant.io/redirect/hacs_repository/?owner=parvez&repository=echelon_bike&category=integration)).
+2. Select **Download**, then restart Home Assistant.
+
+HACS also tells you when an update is available.
+
+### Manual copy
+
 Copy the `custom_components/echelon_bike` folder into your Home Assistant `config/custom_components`
-directory and restart Home Assistant. Then **Settings → Devices & Services → Add Integration →
-Echelon Bike** (pedal first so the bike is awake and advertising).
+directory and restart Home Assistant.
+
+### Add your bike
+
+Go to **Settings → Devices & Services → Add Integration → Echelon Bike** (pedal first so the bike
+is awake and advertising).
 
 The dashboard cards register themselves — just **Add Card** and pick *Echelon Ride Card*,
 *Echelon Stats*, *Echelon Controls*, or *Echelon Graphs*.
