@@ -56,6 +56,24 @@ Open **Settings → Devices & Services → Echelon Bike → Configure**:
 
 The marker advances by your true miles and loops seamlessly at the end.
 
+### Make your own route
+
+You can draw a route for free at [bikerouter.de](https://bikerouter.de/), a separate website with no
+ties to this project:
+
+1. Open the site and move the map to where you want to ride.
+2. Choose a bike profile at the top, such as a road bike one.
+3. Select the pencil (draw) tool, then click your start, a few places along the way, and your finish.
+   The route follows real roads and paths between them.
+4. For a loop, click your start point again at the end. If the way back uses the same roads, add a
+   point on the road you'd rather take.
+5. Select **Download**, set the format to **GPX** and the target device to **Generic**, then select
+   **Start Download**.
+6. In Home Assistant, go to **Settings → Devices & Services → Echelon Bike → Configure → Upload a GPX
+   file** and pick the file. It becomes the active route.
+
+A GPX from another app works too, as long as it contains a track or route.
+
 ### Laps
 
 One full pass of the route is one lap. The Ride card's lap miles go back to 0 at the start of each
