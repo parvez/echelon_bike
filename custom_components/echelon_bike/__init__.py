@@ -75,13 +75,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # is turned on.
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_reload_on_options))
+    entry.async_on_unload(entry.add_update_listener(_apply_options))
     return True
 
 
-async def _reload_on_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload so a new start position on the map takes effect."""
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _apply_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Swap in the new route or start position without dropping the bike.
+
+    A reload would disconnect Bluetooth and turn the Connection switch off.
+    """
+    coordinator: EchelonCoordinator = hass.data[DOMAIN][entry.entry_id]
+    store = RouteStore(hass, entry.entry_id)
+    await store.async_load()
+    coordinator.route_store = store
+    coordinator.route = route_builder.build_active(hass, entry, store)
+    coordinator._notify_listeners()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

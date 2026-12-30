@@ -102,7 +102,7 @@ class EchelonOptionsFlow(OptionsFlow):
         return store
 
     def _finish(self) -> ConfigFlowResult:
-        # Bump a revision so the entry reloads and rebuilds from the saved store.
+        # Bump a revision so the update listener rebuilds from the saved store.
         options = dict(self.config_entry.options)
         options["_rev"] = int(options.get("_rev", 0)) + 1
         return self.async_create_entry(title="", data=options)
