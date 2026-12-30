@@ -57,7 +57,8 @@ Open **Settings → Devices & Services → Echelon Bike → Configure**:
 - **Home loop** — a generated fallback shape centred on a point you choose, in **heart** (default),
   **star**, **figure‑8**, or **oval**.
 
-The marker advances by your true miles and loops seamlessly at the end.
+The marker advances by your true miles. At the end, a loop goes round again. A route that finishes
+somewhere else is ridden back to the start, then out again.
 
 ### Make your own route
 
@@ -82,7 +83,7 @@ A GPX from another app works too, as long as it contains a track or route.
 One full pass of the route is one lap. The Ride card's lap miles go back to 0 at the start of each
 lap, while **Ride** keeps counting the whole ride. Two things to know:
 
-- A GPX route that doesn't finish where it starts still counts each full pass as a lap.
+- On a route that doesn't finish where it starts, riding there is one lap and riding back is the next.
 - Switching routes mid‑ride works the lap out again from your total ride miles.
 
 ---

@@ -73,7 +73,9 @@ class EchelonTracker(TrackerEntity):
         if not route:
             return
         miles = self.coordinator.data.get("distance_mi") or 0.0
-        point = gpx.position_at(route["points"], route["cumulative"], miles)
+        point = gpx.position_at(
+            route["points"], route["cumulative"], miles, route["out_and_back"]
+        )
         if point is not None:
             self._lat, self._lon = point
 

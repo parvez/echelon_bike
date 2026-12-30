@@ -28,7 +28,7 @@ class EchelonCoordinator:
         self.name = name
         self.data: dict = {}
         self.device_info: dict = {}
-        self.route: dict | None = None  # {points, cumulative, source, name}
+        self.route: dict | None = None  # see route.build_active
         self.route_store = None  # RouteStore, set at setup
         self.connected = False
         self.rssi: int | None = None
