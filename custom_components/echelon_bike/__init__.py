@@ -70,7 +70,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         store.active_id = store.routes[0]["id"]
     await store.async_save()
     coordinator.route_store = store
-    coordinator.route = route_builder.build_active(hass, entry, store)
+    # A long GPX has many points to measure, so keep it off the event loop.
+    coordinator.route = await hass.async_add_executor_job(
+        route_builder.build_active, hass, entry, store
+    )
     # Do not connect on load. The bike stays free until the Connection switch
     # is turned on.
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
@@ -88,7 +91,10 @@ async def _apply_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
     store = RouteStore(hass, entry.entry_id)
     await store.async_load()
     coordinator.route_store = store
-    coordinator.route = route_builder.build_active(hass, entry, store)
+    # A long GPX has many points to measure, so keep it off the event loop.
+    coordinator.route = await hass.async_add_executor_job(
+        route_builder.build_active, hass, entry, store
+    )
     coordinator._notify_listeners()
 
 
