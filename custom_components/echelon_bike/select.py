@@ -53,7 +53,9 @@ class EchelonRouteSelect(SelectEntity):
             if record:
                 store.set_active(record["id"])
         await store.async_save()
-        self.coordinator.route = route_builder.build_active(self.hass, self.entry, store)
+        self.coordinator.route = await self.hass.async_add_executor_job(
+            route_builder.build_active, self.hass, self.entry, store
+        )
         self.coordinator._notify_listeners()  # refresh tracker + route sensor + card
         self.async_write_ha_state()
 
